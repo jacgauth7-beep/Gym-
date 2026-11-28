@@ -80,11 +80,23 @@ export interface ProgramItem {
 
 export interface ProgramDay {
   id: string;
+  /** Split auquel appartient ce jour. */
+  programId?: string;
   name: string;
   order: number;
   /** 0 = dimanche … 6 = samedi ; null = rotation. */
   weekdays: number[];
   items: ProgramItem[];
+}
+
+/** Un split (Push / Pull / Legs, Upper / Lower…) : un ensemble de jours. Un seul est actif à la fois. */
+export interface Program {
+  id: string;
+  name: string;
+  order: number;
+  createdAt: number;
+  /** Comment le split est construit, affiché dans « Pourquoi ce split ? ». */
+  why?: string[];
 }
 
 export interface SetLog {
@@ -247,5 +259,9 @@ export interface Settings {
   /** Semaine de décharge active jusqu'à cette date (ms), sinon null. */
   deloadUntil: number | null;
   lastBackupAt: number | null;
+  /** Split utilisé par l'onglet Séance. */
+  activeProgramId: string | null;
+  /** Le split Upper / Lower a déjà été créé (on ne le recrée pas s'il est supprimé). */
+  upperLowerSeeded: boolean;
   engine: EngineParams;
 }

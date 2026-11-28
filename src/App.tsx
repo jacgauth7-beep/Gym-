@@ -3,6 +3,7 @@ import { RestBar } from './components/RestBar';
 import { WhatsNew } from './components/WhatsNew';
 import { softMigrate } from './db';
 import { useHashRoute, useSessions, useSettings } from './hooks';
+import { migratePrograms } from './lib/programs';
 import { applyUpdate, useNeedRefresh } from './lib/pwa';
 import { cleanupSessions, hasDoneSets } from './lib/session';
 import { useKeepAwake } from './lib/timer';
@@ -41,6 +42,7 @@ export default function App() {
 
   useEffect(() => {
     softMigrate()
+      .then(() => migratePrograms())
       .then(() => cleanupSessions())
       .finally(() => setReady(true));
     const onVisible = () => document.visibilityState === 'visible' && cleanupSessions();

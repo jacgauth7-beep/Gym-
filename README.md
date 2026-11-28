@@ -12,7 +12,7 @@ Toutes les données restent **sur le téléphone** (IndexedDB). Rien n'est envoy
 | Onglet | Contenu |
 |---|---|
 | **Séance** | La séance du jour s'ouvre toute seule. Saisie sans clavier (boutons + et −, plates, demi-reps, RIR), cible et « dernière fois » pour chaque set, minuteur de repos automatique, échauffement suggéré, swap ponctuel, bilan de fin de séance. Les jours sans séance affichent un écran de repos. |
-| **Programme** | Split modifiable (glisser-déposer, remplacer en 2 taps, déplacer entre jours), analyse du volume prévu par muscle et de la durée des séances, bibliothèque d'exercices. |
+| **Programme** | Plusieurs splits avec un onglet chacun (Push / Pull / Legs, Upper / Lower…) : un seul est actif, on passe de l'un à l'autre en un tap sans perdre l'historique. Jours modifiables (glisser-déposer, remplacer en 2 taps, déplacer entre jours), analyse du volume prévu par muscle et de la durée des séances, bibliothèque d'exercices. |
 | **Progrès** | Semaine en cours, conseils du coach, volume réel par muscle, poids de corps, records, courbe de 1RM estimé réelle et attendue pour chaque exercice. |
 | **Historique** | Calendrier des séances, détail, correction ou suppression d'un set après coup. |
 | **Réglages** | Profil, minuteur, tous les seuils du moteur, guide scientifique avec références, sauvegarde. |
@@ -22,7 +22,7 @@ Toutes les données restent **sur le téléphone** (IndexedDB). Rien n'est envoy
 ```bash
 npm install
 npm run dev        # http://localhost:5173 (accessible depuis le téléphone sur le même Wi-Fi)
-npm test           # 57 tests : moteur, coach, poids de corps, base de données, sauvegarde
+npm test           # 58 tests : moteur, coach, poids de corps, base de données, sauvegarde, splits
 npm run build      # vérification TypeScript + build de production dans dist/
 ```
 
@@ -38,6 +38,7 @@ Stack : React + TypeScript + Vite, `vite-plugin-pwa`, Dexie (IndexedDB), Rechart
 | `src/lib/science.ts` | Guide scientifique et références. |
 | `src/lib/e1rm.ts` | Epley corrigé par le RIR : `charge × (1 + (reps + RIR) / 30)`. |
 | `src/lib/plates.ts` | Notation « 2 plates + 25 » ↔ charge totale. |
+| `src/lib/programs.ts` | Splits : migration, activation, création, duplication, suppression. |
 | `src/lib/session.ts` | Séance du jour (jour calé, rotation ou repos), brouillon non enregistré tant qu'aucune action, nettoyage des séances oubliées. |
 | `src/lib/timer.ts` | Minuteur basé sur l'horodatage de fin, son, notification, écran allumé (Wake Lock). |
 | `src/lib/pwa.ts` | Service worker et mises à jour (rechargement automatique au lancement, bandeau en pleine séance). |
@@ -45,6 +46,21 @@ Stack : React + TypeScript + Vite, `vite-plugin-pwa`, Dexie (IndexedDB), Rechart
 | `src/db.ts` | Schéma Dexie, réglages, sauvegarde et restauration. |
 | `src/ui/` | Système de design : composants de base, panneaux, dialogues, toasts, icônes. |
 | `src/pages/` | Écrans. |
+
+## Splits
+
+Chaque jour appartient à un split (`programs` dans la base). Le split actif (`settings.activeProgramId`) est le seul utilisé par l'onglet Séance, le coach et les analyses ; les autres restent modifiables. L'historique est lié aux exercices, pas aux splits : changer de split ne fait rien perdre.
+
+**Upper / Lower** (`src/lib/mySplit.ts`, créé automatiquement à côté du PPL) :
+
+| Jour | Contenu |
+|---|---|
+| Lun · Upper A (middle chest / upper back) | Chest press 3, T-bar row 4, Shoulder press neutre 2, Lat pulldown 3, Pec deck 2, Seated lateral raises 4, Seated curl 1 bras 2, Single arm cable extension 2 |
+| Mar · Legs (ischios/fessiers) | Copie exacte du jour du PPL |
+| Jeu · Upper B (upper chest / lats) | Incline Smith 3, High to low row 4, Shoulder press large 2, 45° seated row 4, Low to high pec fly 2, Standing lateral raises 4, Preacher curl 2, EZ bar cable extension 3 |
+| Ven · Legs (quads) | Copie exacte du jour du PPL |
+
+Construction : chaque muscle 2 fois par semaine, au moins 10 sets durs par semaine pour pecs, dos (largeur et épaisseur), épaules latérales, biceps et triceps ; exercices lourds en premier, poussée et tirage alternés ; mêmes exercices et mêmes fourchettes de reps que le PPL pour garder les références du moteur ; 3 min de repos sur les composés, 2 min sur les isolations (sauf réglage déjà fait). Le test `src/programs.test.ts` vérifie ces règles.
 
 ## Moteur de progression
 
@@ -88,4 +104,4 @@ Les données de l'app installée sont séparées de celles de Safari. Supprimer 
 
 ## Compatibilité des données
 
-Le schéma IndexedDB est versionné (`src/db.ts`). La version 2 ajoute une table sans toucher aux données existantes ; `src/db.test.ts` vérifie le passage v1 → v2 et la restauration d'anciennes sauvegardes.
+Le schéma IndexedDB est versionné (`src/db.ts`). La version 2 ajoute les check-ins ; la version 3 ajoute les splits et range les jours existants dans un split, sans rien supprimer. `src/db.test.ts` et `src/programs.test.ts` vérifient ces passages et la restauration d'anciennes sauvegardes.

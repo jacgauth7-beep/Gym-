@@ -1,7 +1,7 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
-import { db, mergeSettings } from './db';
-import type { Exercise } from './types';
+import { db, mergeSettings, resolveActiveProgram } from './db';
+import type { Exercise, ProgramDay } from './types';
 
 export function useSettings() {
   return useLiveQuery(async () => mergeSettings(await db.settings.get('settings')), []);
@@ -14,8 +14,26 @@ export function useExercises() {
   return { list: visible, map, loaded: !!list };
 }
 
+/** Jours du split actif : c'est eux que l'onglet Séance, le coach et les analyses utilisent. */
 export function useDays() {
+  return useLiveQuery(async () => {
+    const [s, programs, days] = await Promise.all([db.settings.get('settings'), db.programs.orderBy('order').toArray(), db.days.orderBy('order').toArray()]);
+    const id = resolveActiveProgram(s?.activeProgramId, programs);
+    return id ? days.filter((d) => d.programId === id) : days;
+  }, []);
+}
+
+/** Tous les jours, tous splits confondus. */
+export function useAllDays(): ProgramDay[] | undefined {
   return useLiveQuery(() => db.days.orderBy('order').toArray(), []);
+}
+
+/** Les splits, et lequel est actif. */
+export function usePrograms() {
+  return useLiveQuery(async () => {
+    const [s, programs] = await Promise.all([db.settings.get('settings'), db.programs.orderBy('order').toArray()]);
+    return { programs, activeId: resolveActiveProgram(s?.activeProgramId, programs) };
+  }, []);
 }
 
 export function useSessions() {

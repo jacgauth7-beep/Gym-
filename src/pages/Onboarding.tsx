@@ -1,18 +1,20 @@
 import { useState } from 'react';
 import { markVersionSeen } from '../components/WhatsNew';
-import { db, saveSettings } from '../db';
+import { EXAMPLE_ID, PPL_ID, UL_ID, db, saveSettings } from '../db';
 import { DEFAULT_ENGINE, DEFAULT_SETTINGS, seedLibrary } from '../lib/defaults';
 import { LEVEL_FR, levelFromYears } from '../lib/engine';
-import { loadSplitV2 } from '../lib/mySplit';
+import { loadSplitV2, seedUpperLower } from '../lib/mySplit';
+import { createExampleProgram } from '../lib/programs';
 import { fmt, uid } from '../lib/util';
 import type { Goal, Unit } from '../types';
 import { ArrowRight, Check, ChevronLeft, Database, Dumbbell, Lightbulb, Target } from '../ui/icons';
 import { Field, NumInput, Segmented, Stepper, cx } from '../ui/kit';
 
-type ProgramChoice = 'v2' | 'example' | 'empty';
+type ProgramChoice = 'v2' | 'ul' | 'example' | 'empty';
 
 const PROGRAMS: { id: ProgramChoice; title: string; text: string }[] = [
-  { id: 'v2', title: 'Mon split V2', text: 'Push / Pull / Legs sur 6 jours, 3:00 de repos, 1 RIR, avec mes charges de départ.' },
+  { id: 'v2', title: 'Mon split V2 (Push / Pull / Legs)', text: '6 jours, 3:00 de repos, 1 RIR, avec mes charges de départ.' },
+  { id: 'ul', title: 'Mon Upper / Lower', text: '4 jours avec les mêmes exercices et mes deux jours de jambes. Le PPL reste disponible.' },
   { id: 'example', title: 'Programme d’exemple', text: 'Haut / Bas sur 4 jours, à adapter à ta salle.' },
   { id: 'empty', title: 'Partir de zéro', text: 'Je construis mon programme moi-même.' }
 ];
@@ -35,12 +37,18 @@ export function Onboarding() {
         // La bibliothèque d'exemple sert aussi de réserve pour les swaps.
         const { exercises, days } = seedLibrary(unit);
         await db.exercises.bulkPut(exercises);
-        if (program === 'example') await db.days.bulkPut(days);
+        if (program === 'example') await createExampleProgram(days);
       }
-      if (program === 'v2') await loadSplitV2({ plateLb: DEFAULT_SETTINGS.plateLb, plateKg: DEFAULT_SETTINGS.plateKg });
+      let activeProgramId: string | null = program === 'example' ? EXAMPLE_ID : null;
+      if (program === 'v2' || program === 'ul') {
+        // Les deux splits sont créés : tu passes de l'un à l'autre dans Programme.
+        await loadSplitV2({ plateLb: DEFAULT_SETTINGS.plateLb, plateKg: DEFAULT_SETTINGS.plateKg });
+        await seedUpperLower();
+        activeProgramId = program === 'ul' ? UL_ID : PPL_ID;
+      }
       if (bw) await db.bodyweights.put({ id: uid(), date: Date.now(), weight: bw, unit });
       markVersionSeen();
-      await saveSettings({ onboarded: true, trainingYears: years ?? 0, goal, defaultUnit: unit });
+      await saveSettings({ onboarded: true, trainingYears: years ?? 0, goal, defaultUnit: unit, ...(activeProgramId ? { activeProgramId } : {}) });
     } finally {
       setBusy(false);
     }

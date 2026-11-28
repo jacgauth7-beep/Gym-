@@ -39,7 +39,10 @@ export interface AnalysisInput {
   /** Séances terminées, ou en cours avec au moins un set validé. */
   sessions: Session[];
   exercises: Map<string, Exercise>;
+  /** Jours du split actif. */
   days: ProgramDay[];
+  /** Jours de tous les splits : fourchette de reps d'un exercice absent du split actif. */
+  allDays?: ProgramDay[];
   bodyweights: BodyWeight[];
   checkins: Checkin[];
   settings: Settings;
@@ -72,7 +75,7 @@ export function analyzeExercises(input: AnalysisInput): ExerciseAnalysis[] {
     const history = exerciseHistory(input.sessions, id);
     if (!history.length) continue;
     const p = planFor(id, input.days);
-    const plan = p ?? { repMin: 8, repMax: 12, rirTarget: 1 };
+    const plan = p ?? (input.allDays && planFor(id, input.allDays)) ?? { repMin: 8, repMax: 12, rirTarget: 1 };
     const rate = expectedRate(ex, history, ctx);
     const status = exerciseStatus(history, rate.rate, plan.rirTarget, input.settings.engine);
     out.push({ ex, history, rate, status, plan, inProgram: !!p });

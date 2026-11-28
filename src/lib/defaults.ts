@@ -72,6 +72,8 @@ export const DEFAULT_SETTINGS: Settings = {
   dailyCheckin: true,
   deloadUntil: null,
   lastBackupAt: null,
+  activeProgramId: null,
+  upperLowerSeeded: false,
   engine: DEFAULT_ENGINE
 };
 

@@ -23,6 +23,7 @@ export {
   CircleDashed,
   CircleHelp,
   Clock,
+  Copy,
   Database,
   Download,
   Dumbbell,

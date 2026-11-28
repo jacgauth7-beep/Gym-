@@ -43,7 +43,7 @@ export function Summary({
   const up = deltas.filter((d) => d > 0.4).length;
   const down = deltas.filter((d) => d < -0.4).length;
 
-  const previous = session.dayId ? lastSessionOfDay(sessions.filter((s) => s.id !== session.id && s.startedAt < session.startedAt && !s.deload), session.dayId) : undefined;
+  const previous = lastSessionOfDay(sessions.filter((s) => s.id !== session.id && s.startedAt < session.startedAt && !s.deload), { id: session.dayId ?? '', name: session.dayName });
   const prevStats = previous ? sessionStats(previous, exMap, p.hardSetRir) : null;
   const volDelta = prevStats && prevStats.volumeLb > 0 ? (stats.volumeLb / prevStats.volumeLb - 1) * 100 : null;
   const canResume = session.endedAt != null && ctx.now - session.endedAt < 6 * 3600e3;

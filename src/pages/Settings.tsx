@@ -5,6 +5,7 @@ import { db, exportAll, importAll, isBackup, saveSettings } from '../db';
 import { getTheme, setTheme, type Theme } from '../hooks';
 import { GOAL_FR, LEVEL_FR, levelFromYears } from '../lib/engine';
 import { loadSplitV2 } from '../lib/mySplit';
+import { migratePrograms } from '../lib/programs';
 import { APP_VERSION, BUILD_DATE, applyUpdate, checkForUpdate } from '../lib/pwa';
 import { discardEmptyActive, isDeloadActive } from '../lib/session';
 import { playDing, unlockAudio, vibrate, wakeLockSupported } from '../lib/timer';
@@ -101,6 +102,7 @@ export function SettingsPage({ settings }: { settings: Settings }) {
     });
     if (!ok) return;
     await importAll(data);
+    await migratePrograms();
     toast('Sauvegarde restaurée', { tone: 'good' });
   }
 
@@ -119,6 +121,7 @@ export function SettingsPage({ settings }: { settings: Settings }) {
           }}
         />
         <ListRow icon={<Target size={18} />} title="Objectif" value={GOAL_FR[settings.goal]} onClick={() => setSheet('goal')} />
+        <ListRow icon={<CalendarDays size={18} />} title="Mes splits" subtitle="Changer de split ou en créer un" href="#/programme" />
         <ListRow icon={<Weight size={18} />} iconTone="mute" title="Poids de corps, protéines, sommeil" href="#/progres/corps" />
       </ListGroup>
 
@@ -272,16 +275,17 @@ export function SettingsPage({ settings }: { settings: Settings }) {
           icon={<CalendarDays size={18} />}
           iconTone="mute"
           title="Recharger mon split V2"
-          subtitle="Remet le programme Push / Pull / Legs d’origine"
+          subtitle="Remet Push / Pull / Legs dans sa version d’origine"
           chevron={false}
           onClick={async () => {
             const ok = await dialog.confirm({
               title: 'Recharger le split V2 ?',
-              message: 'Ton programme actuel est remplacé par le split V2 d’origine (6 jours). Ton historique de séances est conservé.',
+              message: 'Ton split Push / Pull / Legs revient à sa version d’origine (6 jours). Tes autres splits, comme Upper / Lower, et ton historique ne changent pas.',
               confirmLabel: 'Recharger'
             });
             if (!ok) return;
             await loadSplitV2({ plateLb: settings.plateLb, plateKg: settings.plateKg });
+            await migratePrograms();
             toast('Split V2 rechargé', { tone: 'good' });
           }}
         />

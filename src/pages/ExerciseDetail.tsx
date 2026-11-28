@@ -4,7 +4,7 @@ import { BackButton } from '../components/BackButton';
 import { ExerciseForm } from '../components/ExerciseForm';
 import { StatusBadge } from '../components/StatusBadge';
 import { db } from '../db';
-import { useBodyweights, useDays, useExercises, usePalette, useSessions } from '../hooks';
+import { useAllDays, useBodyweights, useDays, useExercises, usePalette, useSessions } from '../hooks';
 import { exerciseHistory, exerciseStatus, expectedCurve, expectedRate, isDone, projections, type EngineContext, type ExerciseSession } from '../lib/engine';
 import { planFor } from '../lib/insights';
 import { DAY_MS, ago, fmt, fmtDate, fmtDay, fmtSigned, rirLabel } from '../lib/util';
@@ -25,6 +25,7 @@ export function ExerciseDetail({ settings, exerciseId }: { settings: Settings; e
   const sessions = useSessions();
   const bodyweights = useBodyweights();
   const days = useDays();
+  const allDays = useAllDays();
   const { map: exMap, loaded } = useExercises();
   const pal = usePalette();
   const [period, setPeriod] = useState<Period>('3m');
@@ -37,7 +38,7 @@ export function ExerciseDetail({ settings, exerciseId }: { settings: Settings; e
   const full = useMemo(() => exerciseHistory(worked, exerciseId, { includeDeload: true }), [worked, exerciseId]);
   const now = Date.now();
   const ctx: EngineContext | null = bodyweights ? { settings, bodyweights, now } : null;
-  const plan = (days && planFor(exerciseId, days)) || { repMin: 8, repMax: 12, rirTarget: 1 };
+  const plan = (days && planFor(exerciseId, days)) || (allDays && planFor(exerciseId, allDays)) || { repMin: 8, repMax: 12, rirTarget: 1 };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const rate = useMemo(() => (ex && ctx ? expectedRate(ex, all, ctx) : null), [ex, all, bodyweights, settings]);
 

@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { Coach } from '../components/Coach';
 import { MuscleBars } from '../components/MuscleBars';
 import { StatusBadge } from '../components/StatusBadge';
-import { useBodyweights, useCheckins, useDays, useExercises, useSessions } from '../hooks';
+import { useAllDays, useBodyweights, useCheckins, useDays, useExercises, useSessions } from '../hooks';
 import { bodySeries, bodyweightTrend } from '../lib/body';
 import { STATUS_TONE, isDone, weeklyMuscleStats } from '../lib/engine';
 import { analyzeExercises, buildInsights, weekSummary, type AnalysisInput } from '../lib/insights';
@@ -16,23 +16,25 @@ export function Progress({ settings }: { settings: Settings }) {
   const bodyweights = useBodyweights();
   const checkins = useCheckins();
   const days = useDays();
+  const allDays = useAllDays();
   const { map: exMap, loaded } = useExercises();
   const [volMode, setVolMode] = useState<'week' | 'avg'>('week');
   const [offset, setOffset] = useState(0);
 
   const now = Date.now();
   const input = useMemo<AnalysisInput | null>(() => {
-    if (!sessions || !bodyweights || !days || !checkins || !loaded) return null;
+    if (!sessions || !bodyweights || !days || !allDays || !checkins || !loaded) return null;
     return {
       sessions: sessions.filter((s) => s.exercises.some((e) => e.sets.some(isDone))),
       exercises: exMap,
       days,
+      allDays,
       bodyweights,
       checkins,
       settings,
       now: Date.now()
     };
-  }, [sessions, bodyweights, days, checkins, exMap, loaded, settings]);
+  }, [sessions, bodyweights, days, allDays, checkins, exMap, loaded, settings]);
   const analyses = useMemo(() => (input ? analyzeExercises(input) : []), [input]);
   const insights = useMemo(() => (input ? buildInsights(input, analyses) : []), [input, analyses]);
   const stats = useMemo(() => (input ? weeklyMuscleStats(input.sessions, input.exercises, settings.engine) : new Map()), [input, settings.engine]);

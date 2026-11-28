@@ -183,9 +183,12 @@ export function sessionStats(s: Session, exercises: Map<string, Exercise>, hardS
   return { exercises: exCount, sets, hardSets, volumeLb, durationMs: Math.max(0, end - s.startedAt) };
 }
 
-/** Dernière séance terminée pour un jour du programme. */
-export function lastSessionOfDay(sessions: Session[], dayId: string): Session | undefined {
-  return [...sessions].filter((s) => s.endedAt && s.dayId === dayId).sort((a, b) => b.startedAt - a.startedAt)[0];
+/**
+ * Dernière séance terminée pour un jour du programme.
+ * Un jour copié dans un autre split garde son nom : on le retrouve aussi par le nom.
+ */
+export function lastSessionOfDay(sessions: Session[], day: { id: string; name: string }): Session | undefined {
+  return [...sessions].filter((s) => s.endedAt && (s.dayId === day.id || s.dayName === day.name)).sort((a, b) => b.startedAt - a.startedAt)[0];
 }
 
 export const daysBetween = (a: number, b: number) => Math.round((b - a) / DAY_MS);

@@ -3,16 +3,17 @@ import { DndContext, KeyboardSensor, PointerSensor, TouchSensor, closestCenter, 
 import { SortableContext, arrayMove, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { db, usesPlates } from '../db';
-import { useDays, useExercises } from '../hooks';
+import { useAllDays, useExercises, usePrograms } from '../hooks';
 import { ExerciseForm } from '../components/ExerciseForm';
 import { ExercisePicker } from '../components/ExercisePicker';
 import { MuscleBars } from '../components/MuscleBars';
 import { estimateDayMinutes, plannedWeekly } from '../lib/engine';
+import { activateProgram, createProgram, deleteProgram, duplicateProgram, renameProgram } from '../lib/programs';
 import { discardEmptyActive } from '../lib/session';
-import { WEEKDAYS_FR, fmt, fmtClock, plural, uid } from '../lib/util';
+import { WEEKDAYS_FR, fmt, fmtClock, fmtDuration, plural, uid } from '../lib/util';
 import { MAJOR_MUSCLES, MUSCLES, type Exercise, type ProgramDay, type ProgramItem, type Settings } from '../types';
-import { ArrowLeftRight, ArrowRight, CalendarDays, ChevronLeft, ChevronRight, Ellipsis, GripVertical, Library as LibraryIcon, Pencil, Plus, Search, Trash2 } from '../ui/icons';
-import { EmptyState, Field, IconButton, ListRow, PageHeader, RestPicker, SectionHeader, Segmented, Stepper, cx } from '../ui/kit';
+import { ArrowLeftRight, ArrowRight, CalendarDays, ChevronLeft, ChevronRight, CircleCheck, Copy, Ellipsis, GripVertical, Library as LibraryIcon, Pencil, Plus, Search, Trash2 } from '../ui/icons';
+import { EmptyState, Field, IconButton, ListRow, PageHeader, RestPicker, SectionHeader, Segmented, Stepper, WhyButton, cx } from '../ui/kit';
 import { Sheet, dialog, toast } from '../ui/overlay';
 
 export function newExercise(name: string, settings: Settings): Exercise {
@@ -43,38 +44,170 @@ async function saveDay(id: string, patch: Partial<ProgramDay>) {
 type View = 'split' | 'analyse' | 'library';
 
 export function Program({ settings }: { settings: Settings }) {
-  const days = useDays();
+  const progs = usePrograms();
+  const allDays = useAllDays();
   const { list: library, map: exMap } = useExercises();
   const [view, setView] = useState<View>('split');
+  const [viewedId, setViewedId] = useState<string | null>(null);
   const [dayId, setDayId] = useState<string | null>(null);
-  if (!days || !library) return null;
+  const [menu, setMenu] = useState(false);
+  if (!progs || !allDays || !library) return null;
+  const { programs, activeId } = progs;
+  // Le split affiché : celui que tu as touché, sinon le split actif.
+  const pid = viewedId && programs.some((p) => p.id === viewedId) ? viewedId : activeId;
+  const program = programs.find((p) => p.id === pid) ?? null;
+  const days = pid ? allDays.filter((d) => d.programId === pid) : allDays;
+  const activeProgram = programs.find((p) => p.id === activeId) ?? null;
+  const isActive = !!program && program.id === activeId;
   const today = new Date().getDay();
-  const day = days.find((d) => d.id === dayId) ?? days.find((d) => d.weekdays.includes(today)) ?? days[0];
+  const day = days.find((d) => d.id === dayId) ?? (isActive ? days.find((d) => d.weekdays.includes(today)) : undefined) ?? days[0];
+
+  const perWeek = days.reduce((a, d) => a + Math.max(1, d.weekdays.length), 0);
+  const weekSets = days.reduce((a, d) => a + Math.max(1, d.weekdays.length) * d.items.reduce((b, it) => b + it.sets, 0), 0);
+  const weekMin = days.reduce((a, d) => a + Math.max(1, d.weekdays.length) * estimateDayMinutes(d, exMap, settings.defaultRestSec), 0);
+  const usesWeek = days.some((d) => d.weekdays.length > 0);
 
   async function addDay() {
-    const name = await dialog.prompt({ title: 'Nouveau jour', initial: `Jour ${days!.length + 1}`, placeholder: 'Push, Jambes, Haut du corps…', confirmLabel: 'Créer' });
+    const name = await dialog.prompt({ title: 'Nouveau jour', initial: `Jour ${days.length + 1}`, placeholder: 'Push, Jambes, Haut du corps…', confirmLabel: 'Créer' });
     if (!name?.trim()) return;
-    const d: ProgramDay = { id: uid(), name: name.trim(), order: days!.length, weekdays: [], items: [] };
+    let target = pid;
+    if (!target) {
+      // tout premier jour : on crée le split qui va le contenir
+      target = (await createProgram('Mon programme')).id;
+      await activateProgram(target);
+    }
+    const d: ProgramDay = { id: uid(), programId: target, name: name.trim(), order: days.length, weekdays: [], items: [] };
     await db.days.put(d);
     await discardEmptyActive();
     setDayId(d.id);
   }
 
+  async function activate() {
+    if (!program) return;
+    const ok = await dialog.confirm({
+      title: `Passer à « ${program.name} » ?`,
+      message: (
+        <>
+          L’onglet Séance te proposera ses jours dès maintenant. Tes exercices sont les mêmes : historique, records et cibles continuent sans rien perdre.
+          {activeProgram && <> Tu pourras revenir à « {activeProgram.name} » quand tu veux.</>} Une séance déjà commencée n’est pas touchée.
+        </>
+      ),
+      confirmLabel: 'Passer à ce split'
+    });
+    if (!ok) return;
+    await activateProgram(program.id);
+    toast(<span>Split actif : <b>{program.name}</b></span>, { tone: 'good', icon: <CircleCheck size={16} className="shrink-0 text-good" /> });
+  }
+
+  async function newProgram(copyFrom?: string) {
+    const name = await dialog.prompt({
+      title: copyFrom ? 'Dupliquer le split' : 'Nouveau split',
+      initial: copyFrom && program ? `${program.name} (copie)` : '',
+      placeholder: 'Full body, Upper / Lower…',
+      confirmLabel: 'Créer'
+    });
+    if (!name?.trim()) return;
+    const p = copyFrom ? await duplicateProgram(copyFrom, name.trim()) : await createProgram(name.trim());
+    setViewedId(p.id);
+    setDayId(null);
+    setView('split');
+    toast(copyFrom ? 'Split dupliqué' : 'Split créé. Ajoute ses jours.');
+  }
+
   return (
     <div>
-      <PageHeader title="Programme" />
-      <Segmented
-        value={view}
-        onChange={setView}
-        size="lg"
-        tone="neutral"
-        ariaLabel="Vue du programme"
-        options={[
-          { value: 'split', label: 'Split' },
-          { value: 'analyse', label: 'Analyse' },
-          { value: 'library', label: 'Exercices' }
-        ]}
+      <PageHeader
+        title="Programme"
+        right={
+          program && (
+            <IconButton label="Gérer les splits" onClick={() => setMenu(true)}>
+              <Ellipsis size={20} />
+            </IconButton>
+          )
+        }
       />
+
+      {programs.length > 0 && (
+        <>
+          <div className="eyebrow mb-1.5 px-1">Mes splits</div>
+          <div className="no-scrollbar -mx-4 flex gap-2 overflow-x-auto px-4 pb-1" role="tablist" aria-label="Mes splits">
+            {programs.map((p) => {
+              const on = p.id === pid;
+              const n = allDays.filter((d) => d.programId === p.id).length;
+              return (
+                <button
+                  key={p.id}
+                  role="tab"
+                  aria-selected={on}
+                  onClick={() => {
+                    setViewedId(p.id);
+                    setDayId(null);
+                  }}
+                  className={cx(
+                    'flex min-h-[58px] shrink-0 flex-col items-start justify-center rounded-2xl border px-4 py-2 text-left transition',
+                    on ? 'border-accent bg-accent/15' : 'border-line/70 bg-surface active:bg-raised'
+                  )}
+                >
+                  <span className={cx('flex items-center gap-1.5 whitespace-nowrap text-[15px] font-semibold', on ? 'text-ink' : 'text-mute')}>
+                    {p.id === activeId && <CircleCheck size={15} className="text-good" />}
+                    {p.name}
+                  </span>
+                  <span className="whitespace-nowrap text-xs text-faint">
+                    {n} {plural(n, 'jour')}
+                    {p.id === activeId ? ' · actif' : ''}
+                  </span>
+                </button>
+              );
+            })}
+            <button className="flex min-h-[58px] shrink-0 items-center gap-1.5 rounded-2xl border border-dashed border-line px-4 text-sm font-semibold text-accent active:bg-raised" onClick={() => newProgram()}>
+              <Plus size={16} /> Split
+            </button>
+          </div>
+        </>
+      )}
+
+      {program && view !== 'library' && (
+        <div className={cx('card mt-3 p-4', !isActive && 'hero-glow')}>
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <h2 className="headline break-words">{program.name}</h2>
+              <p className="num mt-0.5 text-xs text-faint">
+                {perWeek} {plural(perWeek, 'séance')} par {usesWeek ? 'semaine' : 'cycle'} · {weekSets} sets · ≈ {fmtDuration(weekMin * 60000)}
+              </p>
+            </div>
+            {program.why && <WhyButton title="Comment ce split est construit" lines={program.why} label="Pourquoi ?" className="mt-0.5 shrink-0" />}
+          </div>
+          {isActive ? (
+            <p className="mt-3 flex items-center gap-2 rounded-2xl bg-good/10 px-3 py-2.5 text-sm font-medium text-good">
+              <CircleCheck size={16} className="shrink-0" /> Split actif : l’onglet Séance te propose ses jours.
+            </p>
+          ) : (
+            <>
+              <p className="mt-2 text-sm leading-relaxed text-mute">
+                Pas actif pour l’instant{activeProgram ? ` (tu suis « ${activeProgram.name} »)` : ''}. Ton historique est commun à tous tes splits.
+              </p>
+              <button className="btn btn-primary mt-3 w-full" onClick={activate} disabled={!days.length}>
+                <ArrowLeftRight size={18} /> Passer à ce split
+              </button>
+            </>
+          )}
+        </div>
+      )}
+
+      <div className="mt-4">
+        <Segmented
+          value={view}
+          onChange={setView}
+          size="lg"
+          tone="neutral"
+          ariaLabel="Vue du programme"
+          options={[
+            { value: 'split', label: 'Jours' },
+            { value: 'analyse', label: 'Analyse' },
+            { value: 'library', label: 'Exercices' }
+          ]}
+        />
+      </div>
       <div className="mt-4">
         {view === 'library' && <Library library={library} settings={settings} />}
         {view === 'analyse' && <Analysis days={days} exMap={exMap} settings={settings} />}
@@ -82,7 +215,7 @@ export function Program({ settings }: { settings: Settings }) {
           (days.length === 0 ? (
             <EmptyState
               icon={<CalendarDays size={26} />}
-              title="Ton split est vide"
+              title={program ? `« ${program.name} » est vide` : 'Ton programme est vide'}
               action={
                 <button className="btn btn-primary w-full" onClick={addDay}>
                   <Plus size={18} /> Créer un premier jour
@@ -107,6 +240,72 @@ export function Program({ settings }: { settings: Settings }) {
             </>
           ))}
       </div>
+
+      {program && (
+        <Sheet open={menu} onClose={() => setMenu(false)} title={program.name} subtitle={isActive ? 'Split actif' : 'Split inactif'}>
+          <div className="card divide-y divide-line/60 overflow-hidden">
+            {!isActive && (
+              <ListRow
+                icon={<ArrowLeftRight size={18} />}
+                iconTone="good"
+                title="Passer à ce split"
+                onClick={() => {
+                  setMenu(false);
+                  activate();
+                }}
+              />
+            )}
+            <ListRow
+              icon={<Pencil size={18} />}
+              title="Renommer"
+              onClick={async () => {
+                setMenu(false);
+                const name = await dialog.prompt({ title: 'Nom du split', initial: program.name });
+                if (name?.trim()) renameProgram(program.id, name.trim());
+              }}
+            />
+            <ListRow
+              icon={<Copy size={18} />}
+              title="Dupliquer"
+              subtitle="Pour tester une variante sans toucher à l’original"
+              onClick={() => {
+                setMenu(false);
+                newProgram(program.id);
+              }}
+            />
+            <ListRow
+              icon={<Plus size={18} />}
+              title="Nouveau split vide"
+              onClick={() => {
+                setMenu(false);
+                newProgram();
+              }}
+            />
+            <ListRow
+              icon={<Trash2 size={18} />}
+              iconTone="bad"
+              danger
+              title="Supprimer ce split"
+              subtitle={isActive ? 'Passe d’abord à un autre split' : 'Ses jours sont supprimés, ton historique reste'}
+              chevron={false}
+              onClick={async () => {
+                if (isActive) return;
+                setMenu(false);
+                const ok = await dialog.confirm({
+                  title: `Supprimer « ${program.name} » ?`,
+                  message: 'Ses jours et leurs réglages sont supprimés. Tes séances passées, tes records et tes graphiques sont conservés.',
+                  confirmLabel: 'Supprimer',
+                  danger: true
+                });
+                if (!ok) return;
+                await deleteProgram(program.id);
+                setViewedId(null);
+                toast('Split supprimé');
+              }}
+            />
+          </div>
+        </Sheet>
+      )}
     </div>
   );
 }
@@ -596,7 +795,7 @@ function Library({ library, settings }: { library: Exercise[]; settings: Setting
                 onClick={async () => {
                   const used = (await db.days.toArray()).some((d) => d.items.some((i) => i.exerciseId === editing.id));
                   if (used) {
-                    toast('Exercice utilisé dans ton split : retire-le d’abord des jours.', { tone: 'bad' });
+                    toast('Exercice utilisé dans un de tes splits : retire-le d’abord de ses jours.', { tone: 'bad' });
                     return;
                   }
                   if (!(await dialog.confirm({ title: 'Archiver cet exercice ?', message: 'Il disparaît des listes, mais son historique reste visible dans Progrès.', confirmLabel: 'Archiver', danger: true }))) return;

@@ -2,9 +2,9 @@ import 'fake-indexeddb/auto';
 import Dexie from 'dexie';
 import { describe, expect, it } from 'vitest';
 
-/** Simule un téléphone qui a la version 1 de l'app, puis ouvre la version 2. */
+/** Simule un téléphone qui a la version 1 de l'app, puis ouvre la version actuelle. */
 describe('mise à niveau de la base', () => {
-  it('v1 → v2 : aucune donnée perdue, nouvelles valeurs par défaut', async () => {
+  it('v1 → v3 : aucune donnée perdue, nouvelles valeurs par défaut', async () => {
     const v1 = new Dexie('gym-pwa');
     v1.version(1).stores({ exercises: 'id, name', days: 'id, order', sessions: 'id, startedAt, endedAt, dayId', bodyweights: 'id, date', settings: 'id' });
     await v1.table('exercises').bulkPut([
@@ -26,6 +26,10 @@ describe('mise à niveau de la base', () => {
     expect(await db.sessions.count()).toBe(1);
     expect((await db.sessions.get('s1'))!.exercises[0].sets[0]).toMatchObject({ weight: 230, notation: '2 plates + 25', reps: 6, rir: 0, done: true });
     expect(await db.days.count()).toBe(1);
+    // v3 : le jour existant est rangé dans un split, qui devient le split actif
+    expect((await db.days.get('d1'))!.programId).toBe('prog-main');
+    expect((await db.programs.toArray()).map((p) => p.name)).toEqual(['Mon programme']);
+    expect((await getSettings()).activeProgramId).toBe('prog-main');
     expect(await db.bodyweights.count()).toBe(1);
     expect(await db.checkins.count()).toBe(0);
 
@@ -55,9 +59,13 @@ describe('mise à niveau de la base', () => {
     await importAll(JSON.parse(JSON.stringify(backup)));
     expect(await db.sessions.count()).toBe(1);
     expect(await db.checkins.count()).toBe(1);
-    const { checkins: _c, ...old } = backup;
+    const { checkins: _c, programs: _p, ...old } = backup;
+    // une sauvegarde d'avant les splits : jours sans split, pas de table programs
+    old.days = old.days.map(({ programId: _x, ...d }) => d);
     await importAll(JSON.parse(JSON.stringify(old)));
     expect(await db.sessions.count()).toBe(1);
     expect(await db.checkins.count()).toBe(0);
+    expect((await db.days.get('d1'))!.programId).toBeTruthy();
+    expect(await db.programs.count()).toBe(1);
   });
 });

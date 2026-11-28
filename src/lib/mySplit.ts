@@ -2,8 +2,8 @@
  * Split V2 personnel (lb, 3:00 de repos, 1 RIR visé), avec les performances
  * de la dernière semaine comme point de départ du moteur.
  */
-import { db, saveSettings } from '../db';
-import type { Exercise, ExerciseType, LoadMode, ProgramDay, Session, SetLog, Unit } from '../types';
+import { PPL_ID, UL_ID, db, getSettings, saveSettings } from '../db';
+import type { Exercise, ExerciseType, LoadMode, Program, ProgramDay, ProgramItem, Session, SetLog, Unit } from '../types';
 import { parseLoad } from './plates';
 import { DAY_MS, uid } from './util';
 
@@ -317,27 +317,12 @@ export async function loadSplitV2(opts: { plateLb: number; plateKg: number }) {
     for (const d of day.items) {
       const key = norm(d.name);
       if (exercises.has(key)) continue;
-      const prev = byName.get(key);
-      const unit = d.unit ?? 'lb';
-      exercises.set(key, {
-        id: prev?.id ?? uid(),
-        name: d.name,
-        primaryMuscle: d.muscle,
-        secondaryMuscles: d.sec ?? [],
-        type: d.type ?? 'compound',
-        unit,
-        increment: d.inc ?? (unit === 'kg' ? 2.5 : 5),
-        loadMode: d.loadMode ?? 'total',
-        plates: d.plates ?? d.loadMode === 'perSide',
-        baseWeight: prev?.baseWeight ?? 0,
-        restSec: null,
-        setupNotes: d.setup ?? prev?.setupNotes ?? '',
-        archived: false
-      });
+      exercises.set(key, exerciseFromDef(d, byName.get(key)));
     }
 
   const days: ProgramDay[] = SPLIT_V2.map((day, i) => ({
     id: `split-v2-${day.weekday}`,
+    programId: PPL_ID,
     name: day.name,
     order: i,
     weekdays: [day.weekday],
@@ -401,9 +386,18 @@ export async function loadSplitV2(opts: { plateLb: number; plateKg: number }) {
     };
   });
 
-  await db.transaction('rw', [db.exercises, db.days, db.sessions], async () => {
+  await db.transaction('rw', [db.exercises, db.days, db.sessions, db.programs], async () => {
     await db.exercises.bulkPut([...exercises.values()]);
-    await db.days.clear();
+    // Seul le split PPL est remplacé : les autres splits (Upper / Lower…) ne sont pas touchés.
+    const current = await db.programs.get(PPL_ID);
+    const others = await db.programs.toArray();
+    await db.programs.put({
+      id: PPL_ID,
+      name: current?.name ?? 'Push / Pull / Legs',
+      order: current?.order ?? others.length,
+      createdAt: current?.createdAt ?? Date.now()
+    });
+    await db.days.where('programId').equals(PPL_ID).delete();
     await db.days.bulkPut(days);
     // Séance ouverte sans set validé : elle venait de l'ancien programme.
     const open = await db.sessions.filter((s) => s.endedAt == null).toArray();
@@ -411,5 +405,187 @@ export async function loadSplitV2(opts: { plateLb: number; plateKg: number }) {
     // L'historique de départ n'est importé qu'une fois : le recharger ne doit pas le redater.
     for (const s of sessions) if (!(await db.sessions.get(s.id))) await db.sessions.put(s);
   });
-  await saveSettings({ defaultRestSec: 180, defaultUnit: 'lb' });
+  const st = await getSettings();
+  await saveSettings({ defaultRestSec: 180, defaultUnit: 'lb', ...(st.activeProgramId ? {} : { activeProgramId: PPL_ID }) });
+}
+
+function exerciseFromDef(d: Def, prev: Exercise | undefined): Exercise {
+  const unit = d.unit ?? 'lb';
+  return {
+    id: prev?.id ?? uid(),
+    name: d.name,
+    primaryMuscle: d.muscle,
+    secondaryMuscles: d.sec ?? [],
+    type: d.type ?? 'compound',
+    unit,
+    increment: d.inc ?? (unit === 'kg' ? 2.5 : 5),
+    loadMode: d.loadMode ?? 'total',
+    plates: d.plates ?? d.loadMode === 'perSide',
+    baseWeight: prev?.baseWeight ?? 0,
+    restSec: null,
+    setupNotes: d.setup ?? prev?.setupNotes ?? '',
+    archived: false
+  };
+}
+
+// ---------------------------------------------------------------- Upper / Lower
+
+/**
+ * Upper / Lower sur 4 jours, construit avec les exercices de tes Push et Pull
+ * (même machines, mêmes fourchettes de reps) pour que le moteur garde tes références.
+ * Les deux jours de jambes sont des copies exactes de ceux de ton PPL.
+ */
+interface UpperItem {
+  name: string;
+  sets: number;
+  /** Repos conseillé si tu n'en as pas déjà réglé un (s). null = repos global. */
+  rest: number | null;
+}
+
+const UPPER: { id: string; name: string; weekday: number; items: UpperItem[] }[] = [
+  {
+    id: 'ul-upper-a',
+    name: 'Upper A (middle chest / upper back)',
+    weekday: 1,
+    items: [
+      { name: 'Chest press machine', sets: 3, rest: null },
+      { name: 'T-bar row', sets: 4, rest: null },
+      { name: 'Shoulder press machine (prise neutre)', sets: 2, rest: null },
+      { name: 'Lat pulldown (machine)', sets: 3, rest: null },
+      { name: 'Pec deck', sets: 2, rest: 120 },
+      { name: 'Seated lateral raises', sets: 4, rest: 120 },
+      { name: 'Seated curl 1 bras (machine)', sets: 2, rest: 120 },
+      { name: 'Single arm cable extension', sets: 2, rest: 120 }
+    ]
+  },
+  {
+    id: 'ul-upper-b',
+    name: 'Upper B (upper chest / lats)',
+    weekday: 4,
+    items: [
+      { name: 'Incline Smith bench (30°)', sets: 3, rest: null },
+      { name: 'High to low row', sets: 4, rest: null },
+      { name: 'Shoulder press machine (prise large)', sets: 2, rest: null },
+      { name: '45° seated row', sets: 4, rest: null },
+      { name: 'Low to high pec fly', sets: 2, rest: 120 },
+      { name: 'Standing lateral raises (machine)', sets: 4, rest: 120 },
+      { name: 'Preacher curl', sets: 2, rest: 120 },
+      { name: 'EZ bar cable extension', sets: 3, rest: 120 }
+    ]
+  }
+];
+
+/** Jours de jambes du PPL d'origine et leur place dans la semaine Upper / Lower. */
+const LOWER = [
+  { pplId: 'split-v2-3', weekday: 2 },
+  { pplId: 'split-v2-6', weekday: 5 }
+];
+
+export const UPPER_LOWER_WHY = [
+  'Chaque muscle est travaillé 2 fois par semaine, comme dans ton PPL. À volume égal, deux séances par muscle et par semaine suffisent pour la croissance ; une fréquence plus haute aide surtout la force (Pelland et coll., 2026).',
+  'Volume : au moins 10 sets durs par semaine pour chaque muscle du haut du corps (pecs, dos, épaules latérales, biceps, triceps), le seuil retenu par l’ACSM (2026). L’onglet Analyse le montre muscle par muscle.',
+  'Les mouvements lourds (développés, rowings, tirages) passent en premier : la force progresse mieux quand l’exercice est fait en début de séance (ACSM, 2026).',
+  'Poussée et tirage alternent : pendant que les pecs récupèrent, c’est le dos qui travaille, et inversement. Chaque set reste de meilleure qualité.',
+  'Exercices, réglages machine et fourchettes de reps sont ceux de tes Push et Pull : le moteur garde tes références et tes cibles continuent de monter.',
+  'Repos : 3 min sur les exercices lourds, 2 min sur les isolations. Au-delà de 90 secondes, la recherche ne voit plus de différence nette pour le muscle (Singer et coll., 2024). Chaque séance du haut dure ainsi 70 à 75 minutes environ.',
+  'Upper A met l’accent sur le milieu des pecs et le haut du dos, Upper B sur le haut des pecs et le grand dorsal, comme tes deux Push et tes deux Pull.',
+  'Tes deux jours de jambes sont repris tels quels.'
+];
+
+const LOWER_MUSCLES = new Set(['Quadriceps', 'Ischio-jambiers', 'Fessiers', 'Mollets', 'Adducteurs']);
+const findDef = (name: string) => SPLIT_V2.flatMap((d) => d.items).find((d) => norm(d.name) === norm(name));
+
+/**
+ * Crée le split Upper / Lower à côté du PPL, sans rien modifier d'autre.
+ * Renvoie false s'il existe déjà ou si aucun PPL n'est là pour servir de base.
+ */
+export async function seedUpperLower(): Promise<boolean> {
+  if (await db.programs.get(UL_ID)) return false;
+  const allDays = await db.days.toArray();
+  const ppl = allDays.filter((d) => d.programId === PPL_ID).sort((a, b) => a.order - b.order);
+  if (!ppl.length) return false;
+
+  const library = await db.exercises.toArray();
+  const byId = new Map(library.map((e) => [e.id, e]));
+  const byName = new Map<string, Exercise>();
+  // un exercice visible l'emporte sur un exercice archivé du même nom
+  for (const e of [...library].sort((a, b) => Number(!!b.archived) - Number(!!a.archived))) byName.set(norm(e.name), e);
+  const created: Exercise[] = [];
+
+  // Jambes : tes jours actuels, avec toutes tes modifications.
+  const isLower = (d: ProgramDay) => {
+    const total = d.items.reduce((a, it) => a + it.sets, 0);
+    const low = d.items.reduce((a, it) => a + (LOWER_MUSCLES.has(byId.get(it.exerciseId)?.primaryMuscle ?? '') ? it.sets : 0), 0);
+    return total > 0 && low / total >= 0.6;
+  };
+  const legDays: ProgramDay[] = [];
+  for (const l of LOWER) {
+    const src = ppl.find((d) => d.id === l.pplId && isLower(d)) ?? ppl.find((d) => isLower(d) && !legDays.some((x) => x.name === d.name));
+    if (!src || legDays.some((x) => x.name === src.name)) continue;
+    legDays.push({
+      ...src,
+      id: `ul-${src.id}`,
+      programId: UL_ID,
+      weekdays: [l.weekday],
+      items: src.items.map((it) => ({ ...it, id: uid() }))
+    });
+  }
+
+  // Haut du corps : tes exercices, tes fourchettes et tes notes ; seuls les sets changent.
+  const pplItem = (exerciseId: string): ProgramItem | undefined => {
+    for (const d of ppl) for (const it of d.items) if (it.exerciseId === exerciseId) return it;
+    return undefined;
+  };
+  const resolve = (name: string): Exercise | null => {
+    const found = byName.get(norm(name));
+    if (found) return found;
+    const def = findDef(name);
+    if (!def) return null;
+    const ex = exerciseFromDef(def, undefined);
+    created.push(ex);
+    byName.set(norm(name), ex);
+    return ex;
+  };
+  const upperDays: ProgramDay[] = UPPER.map((u) => ({
+    id: u.id,
+    programId: UL_ID,
+    name: u.name,
+    order: 0,
+    weekdays: [u.weekday],
+    items: u.items.flatMap((ui): ProgramItem[] => {
+      const ex = resolve(ui.name);
+      if (!ex) return [];
+      const prev = pplItem(ex.id);
+      const def = findDef(ui.name);
+      return [
+        {
+          id: uid(),
+          exerciseId: ex.id,
+          sets: ui.sets,
+          repMin: prev?.repMin ?? def?.min ?? 8,
+          repMax: prev?.repMax ?? def?.max ?? 12,
+          rirTarget: prev?.rirTarget ?? 1,
+          // ton réglage de repos l'emporte ; sinon 2 min sur les isolations
+          restSec: prev?.restSec ?? (ex.restSec != null ? null : ui.rest),
+          notes: prev?.notes ?? ''
+        }
+      ];
+    })
+  }));
+
+  // Ordre de la semaine : Upper A, Lower, Upper B, Lower.
+  const week = [upperDays[0], legDays[0], upperDays[1], legDays[1]].filter((d): d is ProgramDay => !!d).map((d, i) => ({ ...d, order: i }));
+  const programs = await db.programs.toArray();
+  const program: Program = { id: UL_ID, name: 'Upper / Lower', order: Math.max(-1, ...programs.map((p) => p.order)) + 1, createdAt: Date.now(), why: UPPER_LOWER_WHY };
+
+  await db.transaction('rw', [db.programs, db.days, db.exercises], async () => {
+    if (await db.programs.get(UL_ID)) return;
+    if (created.length) await db.exercises.bulkPut(created);
+    // un exercice archivé réutilisé redevient visible
+    for (const d of upperDays) for (const it of d.items) if (byId.get(it.exerciseId)?.archived) await db.exercises.update(it.exerciseId, { archived: false });
+    await db.programs.put(program);
+    await db.days.bulkPut(week);
+  });
+  await saveSettings({ upperLowerSeeded: true });
+  return true;
 }

@@ -33,7 +33,7 @@ export function DayPicker({
     <Sheet open={open} onClose={onClose} title={title} closeLabel="Annuler">
       <ul className="space-y-2">
         {days.map((d) => {
-          const last = lastSessionOfDay(sessions, d.id);
+          const last = lastSessionOfDay(sessions, d);
           const today = d.weekdays.includes(dow);
           return (
             <li key={d.id}>
