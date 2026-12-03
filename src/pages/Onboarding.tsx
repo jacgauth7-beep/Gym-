@@ -4,7 +4,7 @@ import { EXAMPLE_ID, PPL_ID, UL_ID, db, saveSettings } from '../db';
 import { DEFAULT_ENGINE, DEFAULT_SETTINGS, seedLibrary } from '../lib/defaults';
 import { LEVEL_FR, levelFromYears } from '../lib/engine';
 import { loadSplitV2, seedUpperLower } from '../lib/mySplit';
-import { createExampleProgram } from '../lib/programs';
+import { createExampleProgram, migratePrograms } from '../lib/programs';
 import { fmt, uid } from '../lib/util';
 import type { Goal, Unit } from '../types';
 import { ArrowRight, Check, ChevronLeft, Database, Dumbbell, Lightbulb, Target } from '../ui/icons';
@@ -49,6 +49,7 @@ export function Onboarding() {
       if (bw) await db.bodyweights.put({ id: uid(), date: Date.now(), weight: bw, unit });
       markVersionSeen();
       await saveSettings({ onboarded: true, trainingYears: years ?? 0, goal, defaultUnit: unit, ...(activeProgramId ? { activeProgramId } : {}) });
+      await migratePrograms();
     } finally {
       setBusy(false);
     }

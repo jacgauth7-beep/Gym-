@@ -7,7 +7,7 @@ import { useAllDays, useExercises, usePrograms } from '../hooks';
 import { ExerciseForm } from '../components/ExerciseForm';
 import { ExercisePicker } from '../components/ExercisePicker';
 import { MuscleBars } from '../components/MuscleBars';
-import { estimateDayMinutes, plannedWeekly } from '../lib/engine';
+import { estimateDayMinutes, isOptionalDay, plannedWeekly, timesPerWeek } from '../lib/engine';
 import { activateProgram, createProgram, deleteProgram, duplicateProgram, renameProgram } from '../lib/programs';
 import { discardEmptyActive } from '../lib/session';
 import { WEEKDAYS_FR, fmt, fmtClock, fmtDuration, plural, uid } from '../lib/util';
@@ -62,10 +62,12 @@ export function Program({ settings }: { settings: Settings }) {
   const today = new Date().getDay();
   const day = days.find((d) => d.id === dayId) ?? (isActive ? days.find((d) => d.weekdays.includes(today)) : undefined) ?? days[0];
 
-  const perWeek = days.reduce((a, d) => a + Math.max(1, d.weekdays.length), 0);
-  const weekSets = days.reduce((a, d) => a + Math.max(1, d.weekdays.length) * d.items.reduce((b, it) => b + it.sets, 0), 0);
-  const weekMin = days.reduce((a, d) => a + Math.max(1, d.weekdays.length) * estimateDayMinutes(d, exMap, settings.defaultRestSec), 0);
+  // Les jours optionnels (sans jour de semaine) ne comptent pas dans la semaine type.
+  const perWeek = days.reduce((a, d) => a + timesPerWeek(d, days), 0);
+  const weekSets = days.reduce((a, d) => a + timesPerWeek(d, days) * d.items.reduce((b, it) => b + it.sets, 0), 0);
+  const weekMin = days.reduce((a, d) => a + timesPerWeek(d, days) * estimateDayMinutes(d, exMap, settings.defaultRestSec), 0);
   const usesWeek = days.some((d) => d.weekdays.length > 0);
+  const optional = days.filter((d) => isOptionalDay(d, days)).length;
 
   async function addDay() {
     const name = await dialog.prompt({ title: 'Nouveau jour', initial: `Jour ${days.length + 1}`, placeholder: 'Push, Jambes, Haut du corps…', confirmLabel: 'Créer' });
@@ -173,6 +175,7 @@ export function Program({ settings }: { settings: Settings }) {
               <h2 className="headline break-words">{program.name}</h2>
               <p className="num mt-0.5 text-xs text-faint">
                 {perWeek} {plural(perWeek, 'séance')} par {usesWeek ? 'semaine' : 'cycle'} · {weekSets} sets · ≈ {fmtDuration(weekMin * 60000)}
+                {optional > 0 && ` · + ${optional} ${plural(optional, 'jour')} ${plural(optional, 'optionnel')}`}
               </p>
             </div>
             {program.why && <WhyButton title="Comment ce split est construit" lines={program.why} label="Pourquoi ?" className="mt-0.5 shrink-0" />}
@@ -390,7 +393,11 @@ function DayEditor({
               );
             })}
           </div>
-          <p className="mt-1.5 text-[11px] text-faint">Sans jour coché, les séances s’enchaînent dans l’ordre (rotation).</p>
+          <p className="mt-1.5 text-[11px] text-faint">
+            {days.some((d) => d.id !== day.id && d.weekdays.length > 0)
+              ? 'Sans jour coché, ce jour est optionnel : lance-le quand tu veux depuis Séance, ⋯, Changer de séance. Il ne compte pas dans la semaine type.'
+              : 'Sans jour coché, les séances s’enchaînent dans l’ordre (rotation).'}
+          </p>
         </div>
       </div>
 
@@ -665,6 +672,7 @@ function Analysis({ days, exMap, settings }: { days: ProgramDay[]; exMap: Map<st
         <h2 className="headline">Volume prévu par {usesWeek ? 'semaine' : 'cycle'}</h2>
         <p className="mb-3 mt-0.5 text-xs text-faint">
           Sets durs par muscle si tu fais toutes tes séances. Muscle secondaire = {fmt(p.secondaryWeight, 2)} set. Le « 2× » est le nombre de séances qui le travaillent.
+          {days.some((d) => isOptionalDay(d, days)) && ' Les jours optionnels ne sont pas comptés.'}
         </p>
         <MuscleBars rows={rows} low={p.volumeLow} high={p.volumeHigh} />
       </div>
@@ -711,7 +719,7 @@ function Analysis({ days, exMap, settings }: { days: ProgramDay[]; exMap: Map<st
             <span className="min-w-0 flex-1">
               <span className="block truncate text-[15px] font-medium">{d.name}</span>
               <span className="block truncate text-xs text-faint">
-                {d.weekdays.length ? [...d.weekdays].sort((a, b) => ((a + 6) % 7) - ((b + 6) % 7)).map((w) => WEEKDAYS_FR[w]).join(', ') : 'Rotation'} · {d.items.reduce((a, it) => a + it.sets, 0)} sets
+                {d.weekdays.length ? [...d.weekdays].sort((a, b) => ((a + 6) % 7) - ((b + 6) % 7)).map((w) => WEEKDAYS_FR[w]).join(', ') : isOptionalDay(d, days) ? 'Optionnel' : 'Rotation'} · {d.items.reduce((a, it) => a + it.sets, 0)} sets
               </span>
             </span>
             <span className="num text-sm font-semibold">≈ {estimateDayMinutes(d, exMap, settings.defaultRestSec)} min</span>

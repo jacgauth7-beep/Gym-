@@ -119,7 +119,7 @@ export default function App() {
       <main className="mx-auto w-full max-w-xl px-4 pt-3" style={{ paddingBottom: 'calc(var(--bottom-h) + 24px)' }}>
         {/* La séance reste montée : tes saisies en cours survivent à un changement d'onglet. */}
         <div hidden={tab !== 'seance'}>
-          <Workout settings={settings} visible={tab === 'seance'} />
+          <Workout settings={settings} visible={tab === 'seance'} requestedDay={tab === 'seance' && route[1] === 'jour' ? route[2] : undefined} />
         </div>
         {tab !== 'seance' && (
           <div key={routeKey} className="animate-fade-in">

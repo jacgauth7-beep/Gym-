@@ -1,6 +1,6 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { APP_VERSION } from '../lib/pwa';
-import { ArrowLeftRight, BatteryCharging, BookOpen, ChartColumn, Dumbbell, History, Layers, Lightbulb, Scale, Smartphone, Sparkles, Target } from '../ui/icons';
+import { ArrowLeftRight, BatteryCharging, BookOpen, CalendarDays, ChartColumn, Dumbbell, History, Layers, Lightbulb, Scale, Smartphone, Sparkles, Target } from '../ui/icons';
 import { Sheet } from '../ui/overlay';
 
 let open = false;
@@ -40,6 +40,14 @@ interface Release {
 }
 
 const RELEASES: Release[] = [
+  {
+    version: '2.2.0',
+    items: [
+      { Icon: Dumbbell, title: 'Chest / Back', text: 'Une séance pecs + dos avec tes exercices (environ 1 h), ajoutée à ton split comme jour optionnel : elle ne remplace aucun jour.' },
+      { Icon: CalendarDays, title: 'Jours optionnels', text: 'Un jour sans jour de semaine coché se lance quand tu veux depuis Séance, ⋯, Changer de séance. Il ne compte pas dans ta semaine type.' }
+    ],
+    cta: { label: 'Faire Chest / Back', href: '#/seance/jour/chest-back' }
+  },
   {
     version: '2.1.0',
     items: [

@@ -263,5 +263,7 @@ export interface Settings {
   activeProgramId: string | null;
   /** Le split Upper / Lower a déjà été créé (on ne le recrée pas s'il est supprimé). */
   upperLowerSeeded: boolean;
+  /** Le jour Chest / Back optionnel a déjà été ajouté. */
+  chestBackSeeded: boolean;
   engine: EngineParams;
 }

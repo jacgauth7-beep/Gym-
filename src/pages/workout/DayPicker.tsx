@@ -1,4 +1,4 @@
-import { estimateDayMinutes } from '../../lib/engine';
+import { estimateDayMinutes, isOptionalDay } from '../../lib/engine';
 import { lastSessionOfDay } from '../../lib/session';
 import { WEEKDAYS_FR, ago, plural } from '../../lib/util';
 import type { Exercise, ProgramDay, Session, Settings } from '../../types';
@@ -48,6 +48,7 @@ export function DayPicker({
                   </span>
                   <span className="block truncate text-xs text-faint">
                     {d.weekdays.length > 0 && `${[...d.weekdays].sort((a, b) => ((a + 6) % 7) - ((b + 6) % 7)).map((w) => WEEKDAYS_FR[w]).join(', ')} · `}
+                    {isOptionalDay(d, days) && 'Optionnel · '}
                     {d.items.length} {plural(d.items.length, 'exercice')} · ≈ {estimateDayMinutes(d, exMap, settings.defaultRestSec)} min
                     {last ? ` · faite ${ago(last.startedAt)}` : ' · jamais faite'}
                   </span>

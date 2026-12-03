@@ -1,7 +1,7 @@
 /** Gestion des splits : activer, créer, dupliquer, renommer, supprimer. */
-import { EXAMPLE_ID, PPL_ID, db, getSettings, repairPrograms, saveSettings } from '../db';
+import { EXAMPLE_ID, PPL_ID, db, getSettings, repairPrograms, resolveActiveProgram, saveSettings } from '../db';
 import type { Program, ProgramDay } from '../types';
-import { seedUpperLower } from './mySplit';
+import { seedChestBack, seedUpperLower } from './mySplit';
 import { discardEmptyActive } from './session';
 import { uid } from './util';
 
@@ -14,6 +14,12 @@ export async function migratePrograms() {
     await repairPrograms();
     const s = await getSettings();
     if (!s.upperLowerSeeded && (await db.programs.get(PPL_ID))) await seedUpperLower();
+    // Chest / Back : une fois, dans le split actif, pour qui a le split V2
+    const s2 = await getSettings();
+    if (!s2.chestBackSeeded && (await db.programs.get(PPL_ID))) {
+      const active = resolveActiveProgram(s2.activeProgramId, await db.programs.orderBy('order').toArray());
+      if (active && (await seedChestBack(active))) await saveSettings({ chestBackSeeded: true });
+    }
   } catch {
     /* non bloquant : l'app reste utilisable avec les jours existants */
   }

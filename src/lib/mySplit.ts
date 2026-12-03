@@ -589,3 +589,73 @@ export async function seedUpperLower(): Promise<boolean> {
   await saveSettings({ upperLowerSeeded: true });
   return true;
 }
+
+// ---------------------------------------------------------------- Chest / Back (jour optionnel)
+
+/**
+ * Séance pecs + dos avec tes exercices : 8 sets de pecs, 11 de dos, environ 1 h.
+ * Lourds d'abord, poussée et tirage alternés, isolations à la fin.
+ */
+const CHEST_BACK: UpperItem[] = [
+  { name: 'Incline Smith bench (30°)', sets: 3, rest: null },
+  { name: 'T-bar row', sets: 3, rest: null },
+  { name: 'Chest press machine', sets: 3, rest: null },
+  { name: 'Lat pulldown (machine)', sets: 3, rest: null },
+  { name: '45° seated row', sets: 3, rest: null },
+  { name: 'Pec deck', sets: 2, rest: 120 },
+  { name: 'Pullover machine', sets: 2, rest: 120 }
+];
+
+export const CHEST_BACK_SLUG = 'chest-back';
+
+/**
+ * Ajoute « Chest / Back » au split donné, comme jour optionnel (aucun jour de semaine coché) :
+ * il ne remplace rien et se lance depuis « Changer de séance ».
+ * Fourchettes de reps, RIR, notes et repos repris de tes jours existants. Renvoie l'id du jour, ou null.
+ */
+export async function seedChestBack(programId: string): Promise<string | null> {
+  const id = `${programId}-${CHEST_BACK_SLUG}`;
+  if (await db.days.get(id)) return id;
+  const library = await db.exercises.toArray();
+  const byName = new Map<string, Exercise>();
+  for (const e of [...library].sort((a, b) => Number(!!b.archived) - Number(!!a.archived))) byName.set(norm(e.name), e);
+  const allDays = await db.days.toArray();
+  const own = allDays.filter((d) => d.programId === programId);
+  // le réglage du même split d'abord, sinon celui d'un autre split
+  const prevItem = (exerciseId: string): ProgramItem | undefined => {
+    for (const list of [own, allDays]) for (const d of list) for (const it of d.items) if (it.exerciseId === exerciseId) return it;
+    return undefined;
+  };
+  const items: ProgramItem[] = [];
+  for (const ci of CHEST_BACK) {
+    const ex = byName.get(norm(ci.name));
+    if (!ex) continue;
+    const prev = prevItem(ex.id);
+    const def = findDef(ci.name);
+    items.push({
+      id: uid(),
+      exerciseId: ex.id,
+      sets: ci.sets,
+      repMin: prev?.repMin ?? def?.min ?? 8,
+      repMax: prev?.repMax ?? def?.max ?? 12,
+      rirTarget: prev?.rirTarget ?? 1,
+      restSec: prev?.restSec ?? (ex.restSec != null ? null : ci.rest),
+      notes: prev?.notes ?? ''
+    });
+  }
+  // il faut au moins les gros exercices de pecs et de dos pour que la séance ait du sens
+  if (items.length < 4) return null;
+  const day: ProgramDay = {
+    id,
+    programId,
+    name: 'Chest / Back',
+    order: Math.max(-1, ...own.map((d) => d.order)) + 1,
+    weekdays: [],
+    items
+  };
+  await db.transaction('rw', db.days, async () => {
+    if (!(await db.days.get(id))) await db.days.put(day);
+  });
+  for (const it of items) if (library.find((e) => e.id === it.exerciseId)?.archived) await db.exercises.update(it.exerciseId, { archived: false });
+  return id;
+}

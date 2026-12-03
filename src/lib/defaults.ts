@@ -74,6 +74,7 @@ export const DEFAULT_SETTINGS: Settings = {
   lastBackupAt: null,
   activeProgramId: null,
   upperLowerSeeded: false,
+  chestBackSeeded: false,
   engine: DEFAULT_ENGINE
 };
 

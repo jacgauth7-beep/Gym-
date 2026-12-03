@@ -854,7 +854,19 @@ export interface PlannedMuscle {
   freq: number;
 }
 
-/** Volume hebdomadaire prévu par le programme (chaque jour compte une fois par jour de semaine assigné). */
+/**
+ * Combien de fois par semaine un jour est prévu.
+ * Split calé sur la semaine : une fois par jour coché, et 0 pour un jour sans jour coché (optionnel).
+ * Split en rotation (aucun jour coché nulle part) : chaque jour compte une fois.
+ */
+export function timesPerWeek(day: ProgramDay, days: ProgramDay[]): number {
+  return days.some((d) => d.weekdays.length > 0) ? day.weekdays.length : 1;
+}
+
+/** Jour optionnel : sans jour de semaine dans un split calé sur la semaine. Il se lance depuis « Changer de séance ». */
+export const isOptionalDay = (day: ProgramDay, days: ProgramDay[]) => day.weekdays.length === 0 && days.some((d) => d.weekdays.length > 0);
+
+/** Volume hebdomadaire prévu par le programme (chaque jour compte une fois par jour de semaine assigné ; les jours optionnels ne comptent pas). */
 export function plannedWeekly(days: ProgramDay[], exercises: Map<string, Exercise>, p: EngineParams): Map<string, PlannedMuscle> {
   const out = new Map<string, PlannedMuscle>();
   const get = (m: string) => {
@@ -863,7 +875,8 @@ export function plannedWeekly(days: ProgramDay[], exercises: Map<string, Exercis
     return v;
   };
   for (const d of days) {
-    const times = Math.max(1, d.weekdays.length);
+    const times = timesPerWeek(d, days);
+    if (!times) continue;
     const touched = new Set<string>();
     for (const it of d.items) {
       const ex = exercises.get(it.exerciseId);

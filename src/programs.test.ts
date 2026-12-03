@@ -2,6 +2,7 @@ import 'fake-indexeddb/auto';
 import Dexie from 'dexie';
 import { describe, expect, it } from 'vitest';
 import { SPLIT_V2 } from './lib/mySplit';
+import type { Exercise } from './types';
 
 /**
  * Simule le téléphone tel qu'il est avant la mise à jour : base v2, split V2 (PPL) avec des modifications
@@ -15,7 +16,7 @@ describe('splits : mise à jour depuis la version 2.0', () => {
 
     const exId = new Map<string, string>();
     let n = 0;
-    const exercises = [];
+    const exercises: Exercise[] = [];
     for (const d of SPLIT_V2)
       for (const it of d.items) {
         if (exId.has(it.name)) continue;
@@ -24,7 +25,7 @@ describe('splits : mise à jour depuis la version 2.0', () => {
         exercises.push({ id, name: it.name, primaryMuscle: it.muscle, secondaryMuscles: it.sec ?? [], type: it.type ?? 'compound', unit: it.unit ?? 'lb', increment: it.inc ?? 5, loadMode: it.loadMode ?? 'total', baseWeight: 0, restSec: null, setupNotes: it.setup ?? '', plates: it.loadMode === 'perSide' });
       }
     // l'utilisateur a réglé 2:00 au niveau de l'exercice pour le curl preacher
-    exercises.find((e) => e.name === 'Preacher curl')!.restSec = 120 as never;
+    exercises.find((e) => e.name === 'Preacher curl')!.restSec = 120;
     await v2.table('exercises').bulkPut(exercises);
     const days = SPLIT_V2.map((d, i) => ({
       id: `split-v2-${d.weekday}`,
@@ -50,9 +51,24 @@ describe('splits : mise à jour depuis la version 2.0', () => {
     await migratePrograms();
     await migratePrograms(); // idempotent
 
-    // PPL intact, rangé dans son split, toujours actif
+    // PPL intact, rangé dans son split, toujours actif ; Chest / Back ajouté en jour optionnel
     const ppl = (await db.days.toArray()).filter((d) => d.programId === PPL_ID).sort((a, b) => a.order - b.order);
-    expect(ppl.map((d) => d.id)).toEqual(days.map((d) => d.id));
+    expect(ppl.map((d) => d.id)).toEqual([...days.map((d) => d.id), 'prog-ppl-chest-back']);
+    const cb = ppl[ppl.length - 1];
+    expect(cb.name).toBe('Chest / Back');
+    expect(cb.weekdays).toEqual([]);
+    expect(cb.items.map((it) => exercises.find((e) => e.id === it.exerciseId)!.name)).toEqual([
+      'Incline Smith bench (30°)', 'T-bar row', 'Chest press machine', 'Lat pulldown (machine)', '45° seated row', 'Pec deck', 'Pullover machine'
+    ]);
+    // jour optionnel : jamais proposé automatiquement, pas compté dans la semaine type
+    const { planToday } = await import('./lib/session');
+    for (let d = 0; d < 7; d++) {
+      const plan = planToday(ppl, [], new Date(2026, 10, 29 + d, 12));
+      expect(plan && plan.kind !== 'rest' ? plan.day.id : null).not.toBe(cb.id);
+    }
+    const pplVol = plannedWeekly(ppl, new Map((await db.exercises.toArray()).map((e) => [e.id, e])), DEFAULT_ENGINE);
+    expect(pplVol.get('Pectoraux')!.sets).toBe(14);
+    expect((await getSettings()).chestBackSeeded).toBe(true);
     expect(ppl.find((d) => d.id === 'split-v2-6')!.items.find((it) => it.exerciseId === exId.get('Hack squat (machine)'))!.sets).toBe(4);
     expect((await getSettings()).activeProgramId).toBe(PPL_ID);
     expect((await getSettings()).upperLowerSeeded).toBe(true);
@@ -115,6 +131,24 @@ describe('splits : mise à jour depuis la version 2.0', () => {
     expect(await db.days.where('programId').equals(copy.id).count()).toBe(0);
     expect(await db.days.where('programId').equals(UL_ID).count()).toBe(4);
     await expect(deleteProgram(UL_ID)).rejects.toThrow();
+
+    // cas réel : déjà en 2.1 avec Upper / Lower actif → Chest / Back s'ajoute à l'Upper / Lower
+    await activateProgram(UL_ID);
+    const { saveSettings } = await import('./db');
+    await saveSettings({ chestBackSeeded: false });
+    await db.days.delete('prog-ppl-chest-back');
+    await migratePrograms();
+    const ul2 = (await db.days.toArray()).filter((d) => d.programId === UL_ID).sort((a, b) => a.order - b.order);
+    expect(ul2.map((d) => d.name)).toEqual(['Upper A (middle chest / upper back)', 'Legs (ischios/fessiers)', 'Upper B (upper chest / lats)', 'Legs (quads)', 'Chest / Back']);
+    expect(ul2[4].weekdays).toEqual([]);
+    // la semaine type de l'Upper / Lower ne change pas
+    const vol2 = plannedWeekly(ul2, exMap, DEFAULT_ENGINE);
+    for (const m of ['Pectoraux', 'Dos (largeur)', 'Dos (épaisseur)']) expect(vol2.get(m)!.sets).toBe(vol.get(m)!.sets);
+    // ton réglage de repos est repris ; 2 min par défaut pour les isolations
+    expect(ul2[4].items.find((it) => it.exerciseId === exId.get('Pullover machine'))!.restSec).toBe(120);
+    // une seule fois
+    await migratePrograms();
+    expect((await db.days.toArray()).filter((d) => d.name === 'Chest / Back')).toHaveLength(1);
 
     // un Upper / Lower supprimé ne revient pas tout seul
     await activateProgram(PPL_ID);
