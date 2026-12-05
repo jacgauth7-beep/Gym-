@@ -75,6 +75,7 @@ export const DEFAULT_SETTINGS: Settings = {
   activeProgramId: null,
   upperLowerSeeded: false,
   chestBackSeeded: false,
+  armsSeeded: false,
   engine: DEFAULT_ENGINE
 };
 

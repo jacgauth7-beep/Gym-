@@ -590,31 +590,61 @@ export async function seedUpperLower(): Promise<boolean> {
   return true;
 }
 
-// ---------------------------------------------------------------- Chest / Back (jour optionnel)
+// ---------------------------------------------------------------- Jours optionnels
+
+interface OptionalDay {
+  slug: string;
+  name: string;
+  items: UpperItem[];
+  /** En dessous, la séance n'a plus de sens (exercices supprimés). */
+  minItems: number;
+}
 
 /**
- * Séance pecs + dos avec tes exercices : 8 sets de pecs, 11 de dos, environ 1 h.
+ * Pecs + dos avec tes exercices : 8 sets de pecs, 11 de dos, environ 1 h.
  * Lourds d'abord, poussée et tirage alternés, isolations à la fin.
  */
-const CHEST_BACK: UpperItem[] = [
-  { name: 'Incline Smith bench (30°)', sets: 3, rest: null },
-  { name: 'T-bar row', sets: 3, rest: null },
-  { name: 'Chest press machine', sets: 3, rest: null },
-  { name: 'Lat pulldown (machine)', sets: 3, rest: null },
-  { name: '45° seated row', sets: 3, rest: null },
-  { name: 'Pec deck', sets: 2, rest: 120 },
-  { name: 'Pullover machine', sets: 2, rest: 120 }
-];
-
-export const CHEST_BACK_SLUG = 'chest-back';
+export const CHEST_BACK_DAY: OptionalDay = {
+  slug: 'chest-back',
+  name: 'Chest / Back',
+  minItems: 4,
+  items: [
+    { name: 'Incline Smith bench (30°)', sets: 3, rest: null },
+    { name: 'T-bar row', sets: 3, rest: null },
+    { name: 'Chest press machine', sets: 3, rest: null },
+    { name: 'Lat pulldown (machine)', sets: 3, rest: null },
+    { name: '45° seated row', sets: 3, rest: null },
+    { name: 'Pec deck', sets: 2, rest: 120 },
+    { name: 'Pullover machine', sets: 2, rest: 120 }
+  ]
+};
 
 /**
- * Ajoute « Chest / Back » au split donné, comme jour optionnel (aucun jour de semaine coché) :
- * il ne remplace rien et se lance depuis « Changer de séance ».
- * Fourchettes de reps, RIR, notes et repos repris de tes jours existants. Renvoie l'id du jour, ou null.
+ * Bras avec tes exercices : 7 sets directs de biceps, 7 de triceps, 2 d'avant-bras, environ 50 min.
+ * Biceps et triceps alternent (l'un récupère pendant que l'autre travaille) ; le preacher curl,
+ * qui charge le biceps étiré, passe en premier ; les avant-bras finissent pour ne pas gêner la prise.
  */
-export async function seedChestBack(programId: string): Promise<string | null> {
-  const id = `${programId}-${CHEST_BACK_SLUG}`;
+export const ARMS_DAY: OptionalDay = {
+  slug: 'arms',
+  name: 'Arms',
+  minItems: 4,
+  items: [
+    { name: 'Preacher curl', sets: 3, rest: 120 },
+    { name: 'EZ bar cable extension', sets: 4, rest: 120 },
+    { name: 'Seated curl 1 bras (machine)', sets: 2, rest: 120 },
+    { name: 'Single arm cable extension', sets: 3, rest: 120 },
+    { name: 'Cable hammer curl', sets: 2, rest: 120 },
+    { name: 'Reverse curl', sets: 2, rest: 120 }
+  ]
+};
+
+/**
+ * Ajoute un jour optionnel (aucun jour de semaine coché) au split donné : il ne remplace rien
+ * et se lance depuis « Changer de séance ». Fourchettes de reps, RIR, notes et repos repris
+ * de tes jours existants ; un exercice archivé redevient visible. Renvoie l'id du jour, ou null.
+ */
+export async function seedOptionalDay(programId: string, def: OptionalDay): Promise<string | null> {
+  const id = `${programId}-${def.slug}`;
   if (await db.days.get(id)) return id;
   const library = await db.exercises.toArray();
   const byName = new Map<string, Exercise>();
@@ -627,28 +657,27 @@ export async function seedChestBack(programId: string): Promise<string | null> {
     return undefined;
   };
   const items: ProgramItem[] = [];
-  for (const ci of CHEST_BACK) {
+  for (const ci of def.items) {
     const ex = byName.get(norm(ci.name));
     if (!ex) continue;
     const prev = prevItem(ex.id);
-    const def = findDef(ci.name);
+    const d = findDef(ci.name);
     items.push({
       id: uid(),
       exerciseId: ex.id,
       sets: ci.sets,
-      repMin: prev?.repMin ?? def?.min ?? 8,
-      repMax: prev?.repMax ?? def?.max ?? 12,
+      repMin: prev?.repMin ?? d?.min ?? 8,
+      repMax: prev?.repMax ?? d?.max ?? 12,
       rirTarget: prev?.rirTarget ?? 1,
       restSec: prev?.restSec ?? (ex.restSec != null ? null : ci.rest),
       notes: prev?.notes ?? ''
     });
   }
-  // il faut au moins les gros exercices de pecs et de dos pour que la séance ait du sens
-  if (items.length < 4) return null;
+  if (items.length < def.minItems) return null;
   const day: ProgramDay = {
     id,
     programId,
-    name: 'Chest / Back',
+    name: def.name,
     order: Math.max(-1, ...own.map((d) => d.order)) + 1,
     weekdays: [],
     items

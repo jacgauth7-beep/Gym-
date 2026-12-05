@@ -7,6 +7,7 @@ export {
   ArrowUp,
   ArrowUpRight,
   BatteryCharging,
+  BicepsFlexed,
   BedDouble,
   Bell,
   BookOpen,

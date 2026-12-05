@@ -1,6 +1,6 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { APP_VERSION } from '../lib/pwa';
-import { ArrowLeftRight, BatteryCharging, BookOpen, CalendarDays, ChartColumn, Dumbbell, History, Layers, Lightbulb, Scale, Smartphone, Sparkles, Target } from '../ui/icons';
+import { ArrowLeftRight, BatteryCharging, BicepsFlexed, BookOpen, CalendarDays, ChartColumn, Dumbbell, History, Layers, Lightbulb, Scale, Smartphone, Sparkles, Target } from '../ui/icons';
 import { Sheet } from '../ui/overlay';
 
 let open = false;
@@ -40,6 +40,14 @@ interface Release {
 }
 
 const RELEASES: Release[] = [
+  {
+    version: '2.3.0',
+    items: [
+      { Icon: BicepsFlexed, title: 'Arms', text: 'Une séance de bras avec tes exercices (environ 50 min) : biceps et triceps en alternance, avant-bras à la fin. Ajoutée à ton split comme jour optionnel.' },
+      { Icon: CalendarDays, title: 'Quand la faire', text: 'Sur un jour libre, de préférence au moins 2 jours avant ta prochaine séance du haut, pour arriver frais sur tes rowings et tes développés.' }
+    ],
+    cta: { label: 'Faire Arms', href: '#/seance/jour/arms' }
+  },
   {
     version: '2.2.0',
     items: [

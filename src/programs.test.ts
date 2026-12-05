@@ -53,8 +53,8 @@ describe('splits : mise à jour depuis la version 2.0', () => {
 
     // PPL intact, rangé dans son split, toujours actif ; Chest / Back ajouté en jour optionnel
     const ppl = (await db.days.toArray()).filter((d) => d.programId === PPL_ID).sort((a, b) => a.order - b.order);
-    expect(ppl.map((d) => d.id)).toEqual([...days.map((d) => d.id), 'prog-ppl-chest-back']);
-    const cb = ppl[ppl.length - 1];
+    expect(ppl.map((d) => d.id)).toEqual([...days.map((d) => d.id), 'prog-ppl-chest-back', 'prog-ppl-arms']);
+    const cb = ppl[ppl.length - 2];
     expect(cb.name).toBe('Chest / Back');
     expect(cb.weekdays).toEqual([]);
     expect(cb.items.map((it) => exercises.find((e) => e.id === it.exerciseId)!.name)).toEqual([
@@ -69,6 +69,7 @@ describe('splits : mise à jour depuis la version 2.0', () => {
     const pplVol = plannedWeekly(ppl, new Map((await db.exercises.toArray()).map((e) => [e.id, e])), DEFAULT_ENGINE);
     expect(pplVol.get('Pectoraux')!.sets).toBe(14);
     expect((await getSettings()).chestBackSeeded).toBe(true);
+    expect((await getSettings()).armsSeeded).toBe(true);
     expect(ppl.find((d) => d.id === 'split-v2-6')!.items.find((it) => it.exerciseId === exId.get('Hack squat (machine)'))!.sets).toBe(4);
     expect((await getSettings()).activeProgramId).toBe(PPL_ID);
     expect((await getSettings()).upperLowerSeeded).toBe(true);
@@ -149,6 +150,43 @@ describe('splits : mise à jour depuis la version 2.0', () => {
     // une seule fois
     await migratePrograms();
     expect((await db.days.toArray()).filter((d) => d.name === 'Chest / Back')).toHaveLength(1);
+
+    // Arms : même chemin (Upper / Lower actif au moment de la mise à jour 2.3)
+    await saveSettings({ armsSeeded: false });
+    await db.days.delete('prog-ppl-arms');
+    await migratePrograms();
+    const ul3 = (await db.days.toArray()).filter((d) => d.programId === UL_ID).sort((a, b) => a.order - b.order);
+    expect(ul3.map((d) => d.name)).toEqual([...ul2.map((d) => d.name), 'Arms']);
+    const arms = ul3[ul3.length - 1];
+    expect(arms.id).toBe(`${UL_ID}-arms`);
+    expect(arms.weekdays).toEqual([]);
+    const armEx = arms.items.map((it) => exMap.get(it.exerciseId)!);
+    expect(armEx.map((e) => e.name)).toEqual([
+      'Preacher curl', 'EZ bar cable extension', 'Seated curl 1 bras (machine)', 'Single arm cable extension', 'Cable hammer curl', 'Reverse curl'
+    ]);
+    // tes exercices, aucun créé ; biceps et triceps alternent sur les 4 premiers
+    expect(await db.exercises.count()).toBe(exercises.length);
+    expect(armEx.slice(0, 4).map((e) => e.primaryMuscle)).toEqual(['Biceps', 'Triceps', 'Biceps', 'Triceps']);
+    // par séance : 7 sets directs de biceps et de triceps, sous le seuil d'environ 11 où les sets en plus ne se mesurent plus
+    const armSets = (m: string) => arms.items.reduce((a, it) => a + (exMap.get(it.exerciseId)!.primaryMuscle === m ? it.sets : 0), 0);
+    expect(armSets('Biceps')).toBe(7);
+    expect(armSets('Triceps')).toBe(7);
+    expect(armSets('Avant-bras')).toBe(2);
+    const armVol = plannedWeekly([arms], exMap, DEFAULT_ENGINE);
+    for (const m of ['Biceps', 'Triceps']) expect(armVol.get(m)!.sets, m).toBeLessThanOrEqual(11);
+    expect(estimateDayMinutes(arms, exMap, 180)).toBeLessThanOrEqual(60);
+    // mêmes fourchettes que d'habitude ; ton repos réglé sur l'exercice est respecté, sinon 2 min
+    const armItem = (name: string) => arms.items.find((it) => it.exerciseId === exId.get(name))!;
+    expect([armItem('Cable hammer curl').repMin, armItem('Cable hammer curl').repMax]).toEqual([10, 12]);
+    expect(armItem('Preacher curl').restSec).toBeNull();
+    expect(armItem('Reverse curl').restSec).toBe(120);
+    // la semaine type ne change pas ; avec Arms en plus, biceps et triceps restent dans la zone 10–20
+    const vol3 = plannedWeekly(ul3, exMap, DEFAULT_ENGINE);
+    for (const m of ['Biceps', 'Triceps']) expect(vol3.get(m)!.sets).toBe(vol.get(m)!.sets);
+    const withArms = plannedWeekly([...ul3.filter((d) => d.weekdays.length), { ...arms, weekdays: [6] }], exMap, DEFAULT_ENGINE);
+    for (const m of ['Biceps', 'Triceps']) expect(withArms.get(m)!.sets, m).toBeLessThanOrEqual(DEFAULT_ENGINE.volumeHigh);
+    await migratePrograms();
+    expect((await db.days.toArray()).filter((d) => d.name === 'Arms')).toHaveLength(1);
 
     // un Upper / Lower supprimé ne revient pas tout seul
     await activateProgram(PPL_ID);

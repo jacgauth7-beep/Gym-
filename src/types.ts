@@ -265,5 +265,7 @@ export interface Settings {
   upperLowerSeeded: boolean;
   /** Le jour Chest / Back optionnel a déjà été ajouté. */
   chestBackSeeded: boolean;
+  /** Le jour Arms optionnel a déjà été ajouté. */
+  armsSeeded: boolean;
   engine: EngineParams;
 }

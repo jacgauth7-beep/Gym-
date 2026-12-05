@@ -1,24 +1,30 @@
 /** Gestion des splits : activer, créer, dupliquer, renommer, supprimer. */
 import { EXAMPLE_ID, PPL_ID, db, getSettings, repairPrograms, resolveActiveProgram, saveSettings } from '../db';
 import type { Program, ProgramDay } from '../types';
-import { seedChestBack, seedUpperLower } from './mySplit';
+import { ARMS_DAY, CHEST_BACK_DAY, seedOptionalDay, seedUpperLower } from './mySplit';
 import { discardEmptyActive } from './session';
 import { uid } from './util';
 
 /**
  * Au lancement : range les jours dans des splits, puis crée le split Upper / Lower
- * à côté du PPL (une seule fois : s'il est supprimé ensuite, il ne revient pas).
+ * à côté du PPL et les jours optionnels (une seule fois : supprimés ensuite, ils ne reviennent pas).
  */
 export async function migratePrograms() {
   try {
     await repairPrograms();
     const s = await getSettings();
     if (!s.upperLowerSeeded && (await db.programs.get(PPL_ID))) await seedUpperLower();
-    // Chest / Back : une fois, dans le split actif, pour qui a le split V2
-    const s2 = await getSettings();
-    if (!s2.chestBackSeeded && (await db.programs.get(PPL_ID))) {
+    // Jours optionnels (Chest / Back, Arms) : une fois chacun, dans le split actif, pour qui a le split V2.
+    // Supprimé ensuite, un jour ne revient pas.
+    const extras = [
+      { def: CHEST_BACK_DAY, flag: 'chestBackSeeded' },
+      { def: ARMS_DAY, flag: 'armsSeeded' }
+    ] as const;
+    for (const { def, flag } of extras) {
+      const s2 = await getSettings();
+      if (s2[flag] || !(await db.programs.get(PPL_ID))) continue;
       const active = resolveActiveProgram(s2.activeProgramId, await db.programs.orderBy('order').toArray());
-      if (active && (await seedChestBack(active))) await saveSettings({ chestBackSeeded: true });
+      if (active && (await seedOptionalDay(active, def))) await saveSettings({ [flag]: true });
     }
   } catch {
     /* non bloquant : l'app reste utilisable avec les jours existants */

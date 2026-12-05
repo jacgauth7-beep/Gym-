@@ -60,7 +60,14 @@ Chaque jour appartient à un split (`programs` dans la base). Le split actif (`s
 | Jeu · Upper B (upper chest / lats) | Incline Smith 3, High to low row 4, Shoulder press large 2, 45° seated row 4, Low to high pec fly 2, Standing lateral raises 4, Preacher curl 2, EZ bar cable extension 3 |
 | Ven · Legs (quads) | Copie exacte du jour du PPL |
 
-**Chest / Back** : jour optionnel ajouté au split actif (Incline Smith 3, T-bar row 3, Chest press 3, Lat pulldown 3, 45° seated row 3, Pec deck 2, Pullover 2). Un jour sans jour de semaine coché, dans un split calé sur la semaine, est optionnel : il ne compte pas dans la semaine type et se lance depuis Séance → Changer de séance, ou par le lien `#/seance/jour/<id>`.
+**Jours optionnels** (`seedOptionalDay`, ajoutés une fois au split actif) :
+
+| Jour | Contenu |
+|---|---|
+| Chest / Back | Incline Smith 3, T-bar row 3, Chest press 3, Lat pulldown 3, 45° seated row 3, Pec deck 2, Pullover 2 |
+| Arms | Preacher curl 3, EZ bar cable extension 4, Seated curl 1 bras 2, Single arm cable extension 3, Cable hammer curl 2, Reverse curl 2 (biceps et triceps alternés, 7 sets directs chacun) |
+
+Un jour sans jour de semaine coché, dans un split calé sur la semaine, est optionnel : il ne compte pas dans la semaine type et se lance depuis Séance → Changer de séance, ou par le lien `#/seance/jour/<id>`.
 
 Construction : chaque muscle 2 fois par semaine, au moins 10 sets durs par semaine pour pecs, dos (largeur et épaisseur), épaules latérales, biceps et triceps ; exercices lourds en premier, poussée et tirage alternés ; mêmes exercices et mêmes fourchettes de reps que le PPL pour garder les références du moteur ; 3 min de repos sur les composés, 2 min sur les isolations (sauf réglage déjà fait). Le test `src/programs.test.ts` vérifie ces règles.
 
